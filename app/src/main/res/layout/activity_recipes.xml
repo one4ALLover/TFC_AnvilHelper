@@ -67,6 +67,10 @@
                 android:layout_height="wrap_content" android:layout_weight="1"
                 android:text="Очистить" android:textAllCaps="false"/>
         </LinearLayout>
+        <CheckBox android:id="@+id/recipeIsCustom"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Пользовательский рецепт (isCustom)"
+            android:textColor="@color/text_primary" android:checked="true" />
         <Button android:id="@+id/btnSaveRecipe" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:text="Сохранить рецепт" android:textAllCaps="false"/>
         <CheckBox android:id="@+id/recipesFavoritesOnly" android:layout_width="match_parent"

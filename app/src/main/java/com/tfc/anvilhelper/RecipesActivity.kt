@@ -27,6 +27,7 @@ class RecipesActivity : AppCompatActivity() {
     private lateinit var target: EditText
     private lateinit var list: ListView
     private lateinit var favoritesOnly: CheckBox
+    private lateinit var isCustomCheck: CheckBox
     private lateinit var selectionLabel: TextView
     private lateinit var actionGrid: GridLayout
     private lateinit var lastActionsLabel: TextView
@@ -86,6 +87,7 @@ class RecipesActivity : AppCompatActivity() {
         list = findViewById(R.id.recipeList)
         selectionLabel = findViewById(R.id.recipeSelected)
         favoritesOnly = findViewById(R.id.recipesFavoritesOnly)
+        isCustomCheck = findViewById(R.id.recipeIsCustom)
         actionGrid = findViewById(R.id.recipeActionGrid)
         lastActionsLabel = findViewById(R.id.recipeLastActions)
         progress = findViewById(R.id.dbProgress)
@@ -94,6 +96,7 @@ class RecipesActivity : AppCompatActivity() {
         delaySeekBar = findViewById(R.id.dbDelaySeekBar)
 
         task = ThreadTask(applicationContext, uiHandler)
+        task.logEvent("RECIPES SCREEN OPENED")
         delaySeconds = settings.getInt("delay_seconds", 0).coerceIn(0, 5)
         delaySeekBar.max = 5
         delaySeekBar.progress = delaySeconds
@@ -102,7 +105,10 @@ class RecipesActivity : AppCompatActivity() {
             override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                 delaySeconds = value
                 updateDelayText()
-                if (fromUser) settings.edit().putInt("delay_seconds", value).apply()
+                if (fromUser) {
+                    settings.edit().putInt("delay_seconds", value).apply()
+                    task.logEvent("DELAY CHANGED: ${value}s")
+                }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -150,6 +156,7 @@ class RecipesActivity : AppCompatActivity() {
         status.text = if (loading) "Запрос выполняется в фоновом потоке. Экран не заблокирован." else "Готово. UI-поток свободен."
         dbButtons.forEach { it.isEnabled = !loading }
         favoritesOnly.isEnabled = !loading
+        isCustomCheck.isEnabled = !loading
         list.isEnabled = !loading
     }
 
@@ -159,7 +166,7 @@ class RecipesActivity : AppCompatActivity() {
             is ThreadTask.Result.Loaded -> {
                 recipes = result.recipes
                 list.adapter = ArrayAdapter(this, R.layout.item_dark_recipe,
-                    recipes.map { "${if (it.isFavorite) "★ " else ""}${it.material} — ${it.instrument} | цель: ${it.targetValue?.toString() ?: "не задана"}" })
+                    recipes.map { "${if (it.isFavorite) "★ " else ""}${it.material} — ${it.instrument} | цель: ${it.targetValue?.toString() ?: "не задана"} | ${if (it.isCustom) "свой" else "обычный"}" })
                 val item = recipes.firstOrNull { it.id == result.selectId }
                 if (item != null) selectRecipe(item) else {
                     selected = null
@@ -240,7 +247,8 @@ class RecipesActivity : AppCompatActivity() {
         if (name.isBlank() || type.isBlank()) { toast("Введите материал и тип инструмента"); return }
         val numericTarget = if (input.isBlank()) null else input.toIntOrNull()
         if (input.isNotBlank() && numericTarget == null) { toast("Некорректное целевое значение"); return }
-        submit(ThreadTask.Operation.Save(name, type, numericTarget, lastActions.toList()))
+        val source = if (isCustomCheck.isChecked) RecipeSource.CUSTOM else RecipeSource.BUILTIN
+        submit(ThreadTask.Operation.Save(name, type, numericTarget, lastActions.toList(), source))
     }
 
     private fun refresh(selectId: Long? = selected?.id) {
@@ -252,6 +260,7 @@ class RecipesActivity : AppCompatActivity() {
         material.setText(recipe.material)
         instrument.setText(recipe.instrument)
         target.setText(recipe.targetValue?.toString() ?: "")
+        isCustomCheck.isChecked = recipe.isCustom
         selectionLabel.text = "Выбран: ${recipe.material} — ${recipe.instrument}${if (recipe.isFavorite) " ★" else ""}"
         submit(ThreadTask.Operation.LoadRules(recipe.id))
     }

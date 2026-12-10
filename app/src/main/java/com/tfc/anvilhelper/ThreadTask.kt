@@ -10,6 +10,7 @@ import java.util.concurrent.Executors
  */
 class ThreadTask(context: Context, private val uiHandler: Handler) {
     private val db = AnvilDatabaseHelper(context.applicationContext)
+    private val logger = FileEventLogger(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
     companion object {
@@ -20,7 +21,7 @@ class ThreadTask(context: Context, private val uiHandler: Handler) {
         data class Load(val favoritesOnly: Boolean, val selectId: Long?) : Operation()
         data class Save(
             val material: String, val instrument: String,
-            val target: Int?, val actions: List<String>
+            val target: Int?, val actions: List<String>, val source: String
         ) : Operation()
         data class LoadRules(val recipeId: Long) : Operation()
         data class SetFavorite(val recipeId: Long, val favorite: Boolean) : Operation()
@@ -41,12 +42,21 @@ class ThreadTask(context: Context, private val uiHandler: Handler) {
     /** Задержка выполняется ТОЛЬКО в рабочем потоке, UI не блокируется. */
     fun execute(operation: Operation, delaySeconds: Int) {
         executor.execute {
+            val label = when (operation) {
+                is Operation.Load -> "LOAD"
+                is Operation.Save -> "SAVE"
+                is Operation.LoadRules -> "LOAD_RULES"
+                is Operation.SetFavorite -> "SET_FAVORITE"
+                is Operation.Delete -> "DELETE"
+                is Operation.Apply -> "APPLY"
+            }
+            logger.log("START $label; delay=${delaySeconds}s")
             val result: Result = try {
                 if (delaySeconds > 0) Thread.sleep(delaySeconds * 1000L)
                 when (operation) {
                     is Operation.Load -> Result.Loaded(db.listRecipes(operation.favoritesOnly), operation.selectId)
                     is Operation.Save -> Result.Saved(
-                        db.saveRecipe(operation.material, operation.instrument, operation.target, operation.actions)
+                        db.saveRecipe(operation.material, operation.instrument, operation.target, operation.actions, operation.source)
                     )
                     is Operation.LoadRules -> Result.RulesLoaded(operation.recipeId, db.getRules(operation.recipeId))
                     is Operation.SetFavorite -> {
@@ -65,14 +75,27 @@ class ThreadTask(context: Context, private val uiHandler: Handler) {
             } catch (e: Exception) {
                 Result.Failed(e.message ?: "Ошибка при обращении к БД")
             }
+            when (result) {
+                is Result.Failed -> logger.log("ERROR $label: ${result.message}")
+                else -> logger.log("SUCCESS $label")
+            }
             // Передаём результат в очередь сообщений главного потока.
             uiHandler.obtainMessage(MSG_DB_RESULT, result).sendToTarget()
         }
     }
 
-    /** Закрыть БД ПОСЛЕ выполнения уже поставленных в очередь запросов. */
+    /** UI может писать события в лог без блокировки главного потока. */
+    fun logEvent(event: String) {
+        logger.log(event)
+    }
+
+    /** Закрыть БД и логгер ПОСЛЕ ранее поставленных операций. */
     fun shutdown() {
-        executor.execute { db.close() }
+        executor.execute {
+            db.close()
+            logger.log("SESSION CLOSED")
+            logger.shutdown()
+        }
         executor.shutdown()
     }
 }

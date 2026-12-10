@@ -11,16 +11,33 @@ data class StoredRecipe(
     val material: String,
     val instrument: String,
     val targetValue: Int?,
-    val isCustom: Boolean,
-    val isFavorite: Boolean
-)
+    val isFavorite: Boolean,
+    val source: String
+) {
+    // Вычисляемое свойство объекта; оно НЕ хранится в столбце SQLite.
+    val isCustom: Boolean
+        get() = source == RecipeSource.CUSTOM
+}
+
+object RecipeSource {
+    const val CUSTOM = "custom"
+    const val BUILTIN = "builtin"
+}
 
 class AnvilDatabaseHelper(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
 
+    // Строковый источник рецепта хранится в SharedPreferences, а не в SQLite.
+    // Состояние переживает перезапуск, а дополнительный SQL-запрос не нужен.
+    private val sourcePreferences = context.applicationContext.getSharedPreferences(
+        "recipe_sources", Context.MODE_PRIVATE
+    )
+
+    private fun sourceKey(recipeId: Long) = "recipe_source_$recipeId"
+
     companion object {
         const val DATABASE_NAME = "anvil_recipes.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -42,7 +59,6 @@ class AnvilDatabaseHelper(context: Context) :
             materialId INTEGER NOT NULL,
             instrumentTypeId INTEGER NOT NULL,
             targetValue INTEGER,
-            isCustom INTEGER NOT NULL DEFAULT 0 CHECK(isCustom IN (0, 1)),
             UNIQUE(materialId, instrumentTypeId),
             FOREIGN KEY(materialId) REFERENCES Materials(id),
             FOREIGN KEY(instrumentTypeId) REFERENCES InstrumType(id)
@@ -62,9 +78,32 @@ class AnvilDatabaseHelper(context: Context) :
         )""")
     }
 
-    // No silent data loss on schema changes. Add a migration when changing DB_VERSION.
+    /**
+     * Миграция 1 -> 2 удаляет isCustom, сохраняя рецепты и избранное.
+     * Не используем ALTER TABLE DROP COLUMN: на старых версиях Android SQLite может
+     * не поддерживать его. Сохраняем Favorites до удаления Recipes (ON DELETE CASCADE).
+     * SQLiteOpenHelper вызывает onUpgrade внутри транзакции.
+     */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        throw IllegalStateException("Database migration required: $oldVersion -> $newVersion")
+        if (oldVersion < 2 && newVersion >= 2) {
+            db.execSQL("CREATE TEMP TABLE saved_favorites AS SELECT id, recipeId FROM Favorites")
+            db.execSQL("""CREATE TABLE Recipes_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                materialId INTEGER NOT NULL,
+                instrumentTypeId INTEGER NOT NULL,
+                targetValue INTEGER,
+                UNIQUE(materialId, instrumentTypeId),
+                FOREIGN KEY(materialId) REFERENCES Materials(id),
+                FOREIGN KEY(instrumentTypeId) REFERENCES InstrumType(id)
+            )""")
+            db.execSQL("""INSERT INTO Recipes_new (id, materialId, instrumentTypeId, targetValue)
+                SELECT id, materialId, instrumentTypeId, targetValue FROM Recipes""")
+            db.execSQL("DROP TABLE Recipes")
+            db.execSQL("ALTER TABLE Recipes_new RENAME TO Recipes")
+            db.execSQL("""INSERT INTO Favorites (id, recipeId)
+                SELECT id, recipeId FROM saved_favorites""")
+            db.execSQL("DROP TABLE saved_favorites")
+        }
     }
 
     private fun getOrInsertId(db: SQLiteDatabase, table: String, name: String): Long {
@@ -75,11 +114,13 @@ class AnvilDatabaseHelper(context: Context) :
     }
 
     /** The last actions belong to instrument TYPE; a second recipe cannot change them. */
-    fun saveRecipe(material: String, instrument: String, target: Int?, actions: List<String>): Long {
+    fun saveRecipe(material: String, instrument: String, target: Int?, actions: List<String>, source: String): Long {
         require(material.isNotBlank() && instrument.isNotBlank())
         require(actions.size <= 3)
+        require(source == RecipeSource.CUSTOM || source == RecipeSource.BUILTIN)
         val db = writableDatabase
         db.beginTransaction()
+        val savedId: Long
         try {
             val materialId = getOrInsertId(db, "Materials", material.trim())
             val instrumentId = getOrInsertId(db, "InstrumType", instrument.trim())
@@ -101,7 +142,6 @@ class AnvilDatabaseHelper(context: Context) :
                 put("materialId", materialId)
                 put("instrumentTypeId", instrumentId)
                 if (target == null) putNull("targetValue") else put("targetValue", target)
-                put("isCustom", 1)
             }
             // A material/type combination represents one recipe in this first version.
             val insertedId = db.insertWithOnConflict("Recipes", null, values, SQLiteDatabase.CONFLICT_IGNORE)
@@ -111,16 +151,19 @@ class AnvilDatabaseHelper(context: Context) :
                 val recipeId = cursor.use { if (it.moveToFirst()) it.getLong(0) else error("Recipe not found") }
                 val update = ContentValues().apply {
                     if (target == null) putNull("targetValue") else put("targetValue", target)
-                    put("isCustom", 1)
-                }
+                    }
                 db.update("Recipes", update, "id = ?", arrayOf(recipeId.toString()))
                 recipeId
             }
             db.setTransactionSuccessful()
-            return resultId
+            savedId = resultId
         } finally {
             db.endTransaction()
         }
+        // В отличие от SQLite это строковые метаданные экземпляра рецепта.
+        // apply() моментально обновляет значение в памяти, запись на диск асинхронна.
+        sourcePreferences.edit().putString(sourceKey(savedId), source).apply()
+        return savedId
     }
 
     private fun getRulesForType(db: SQLiteDatabase, typeId: Long): List<String> {
@@ -144,7 +187,7 @@ class AnvilDatabaseHelper(context: Context) :
     fun listRecipes(favoritesOnly: Boolean = false): List<StoredRecipe> {
         val whereClause = if (favoritesOnly) "WHERE f.recipeId IS NOT NULL" else ""
         val result = mutableListOf<StoredRecipe>()
-        readableDatabase.rawQuery("""SELECT r.id, m.name, t.name, r.targetValue, r.isCustom,
+        readableDatabase.rawQuery("""SELECT r.id, m.name, t.name, r.targetValue,
             CASE WHEN f.recipeId IS NULL THEN 0 ELSE 1 END
             FROM Recipes r
             JOIN Materials m ON m.id = r.materialId
@@ -154,7 +197,9 @@ class AnvilDatabaseHelper(context: Context) :
             while (cursor.moveToNext()) {
                 result.add(StoredRecipe(cursor.getLong(0), cursor.getString(1), cursor.getString(2),
                     if (cursor.isNull(3)) null else cursor.getInt(3),
-                    cursor.getInt(4) == 1, cursor.getInt(5) == 1))
+                    cursor.getInt(4) == 1,
+                    sourcePreferences.getString(sourceKey(cursor.getLong(0)), RecipeSource.CUSTOM)
+                        ?: RecipeSource.CUSTOM))
             }
         }
         return result
@@ -169,6 +214,7 @@ class AnvilDatabaseHelper(context: Context) :
     }
 
     fun deleteRecipe(recipeId: Long) {
-        writableDatabase.delete("Recipes", "id = ?", arrayOf(recipeId.toString()))
+        val count = writableDatabase.delete("Recipes", "id = ?", arrayOf(recipeId.toString()))
+        if (count > 0) sourcePreferences.edit().remove(sourceKey(recipeId)).apply()
     }
 }

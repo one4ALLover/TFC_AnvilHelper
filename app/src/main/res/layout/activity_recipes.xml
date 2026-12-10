@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/screen_bg" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="12dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="Рецепты ковки (SQLite)"
+                android:textSize="22sp" android:textStyle="bold" android:textColor="@color/text_primary"/>
+            <Button android:id="@+id/btnToggleTheme" android:layout_width="56dp"
+                android:layout_height="48dp" android:minWidth="0dp" android:text="☀"
+                android:textSize="21sp" android:contentDescription="Сменить тему приложения"/>
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Материал и тип изделия определяют рецепт. Последние действия сохраняются для типа изделия."
+            android:textColor="@color/text_secondary" android:layout_marginBottom="12dp"/>
+        <EditText android:id="@+id/recipeMaterial" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:hint="Материал (например, Steel)"
+            android:textColor="@color/text_primary" android:textColorHint="@color/text_hint" android:inputType="textCapWords"/>
+        <EditText android:id="@+id/recipeInstrument" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:hint="Тип изделия (например, Sword Blade)"
+            android:textColor="@color/text_primary" android:textColorHint="@color/text_hint" android:inputType="textCapWords"/>
+        <EditText android:id="@+id/recipeTarget" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:hint="Целевое значение (можно оставить пустым)"
+            android:inputType="numberSigned" android:textColor="@color/text_primary" android:textColorHint="@color/text_hint"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Последние обязательные действия (до трёх):"
+            android:textColor="@color/text_primary" android:layout_marginTop="12dp"
+            android:layout_marginBottom="8dp"/>
+        <GridLayout android:id="@+id/recipeActionGrid"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:columnCount="4"/>
+        <TextView android:id="@+id/recipeLastActions"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Последние нажатия: не выбраны"
+            android:textColor="@color/text_primary" android:padding="8dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnRecipeRemoveLast" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="Удалить последнее" android:textAllCaps="false"/>
+            <Button android:id="@+id/btnRecipeClearLast" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="Очистить" android:textAllCaps="false"/>
+        </LinearLayout>
+        <Button android:id="@+id/btnSaveRecipe" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Сохранить рецепт" android:textAllCaps="false"/>
+        <CheckBox android:id="@+id/recipesFavoritesOnly" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Только избранные" android:textColor="@color/text_primary"/>
+        <TextView android:id="@+id/recipeSelected" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Выберите рецепт из списка"
+            android:textColor="@color/text_primary" android:padding="8dp"/>
+        <ListView android:id="@+id/recipeList" android:layout_width="match_parent"
+            android:layout_height="260dp" android:background="@color/panel_bg" android:divider="#555555" android:dividerHeight="1dp"/>
+        <Button android:id="@+id/btnApplyRecipe" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Применить к калькулятору" android:textAllCaps="false"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnFavoriteRecipe" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="В избранное / убрать" android:textAllCaps="false"/>
+            <Button android:id="@+id/btnDeleteRecipe" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="Удалить" android:textAllCaps="false"/>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

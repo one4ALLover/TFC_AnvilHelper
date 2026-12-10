@@ -1,2 +1,18 @@
-# TFC_AnvilHelper
-Android application for TerraFirmaCraft anvil calculations. Kotlin, XML, Jetpack Compose and SQLite.
+# TFC_AnvilHelper V5
+
+# ЛР № 5 — смена темы через SharedPreferences  
+  
+- Кнопка ☀ / ☾ справа вверху на экранах калькулятора и рецептов.  
+- `ThemePreferences.kt` читает и сохраняет `dark_theme` (Boolean) в `SharedPreferences` с именем `anvil_settings`.  
+- `AppCompatDelegate.setDefaultNightMode()` применяет светлую/тёмную тему для всех Activity.  
+- Цвета заданы в `res/values/theme_palette.xml` (светлая) и `res/values-night/theme_palette.xml` (тёмная). Списки, фоны, подписи и программно созданные кнопки используют ресурсы.  
+- Выбранные последние действия сохраняются при пересоздании экрана через `onSaveInstanceState`.  
+- SQLite и BFS не изменены.  
+  
+## Проверка  
+1. Запустите приложение, нажмите кнопку смены темы справа вверху.  
+2. Откройте экран рецептов: тема должна совпадать, кнопку можно нажать и там.  
+3. Закройте приложение и запустите снова — выбранная тема должна сохраниться.  
+4. Проверьте читаемость текста на обоих экранах, сохранение рецепта и применение к калькулятору.  
+  
+Android-сборка в этой среде не запускалась. Проверьте `Build → Make Project` в Android Studio.

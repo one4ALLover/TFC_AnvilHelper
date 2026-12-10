@@ -1,0 +1,14 @@
+<resources>
+    <color name="screen_bg">#F5F6F8</color>
+    <color name="text_primary">#20242A</color>
+    <color name="text_secondary">#59636E</color>
+    <color name="text_hint">#68717D</color>
+    <color name="panel_bg">#E6E9EE</color>
+    <color name="panel_text">#333A43</color>
+    <color name="placeholder_text">#626D79</color>
+    <color name="result_good">#287A43</color>
+    <color name="action_bg">#E4E8ED</color>
+    <color name="action_positive">#167A3D</color>
+    <color name="action_negative">#B32629</color>
+    <color name="selected_row_bg">#F8E8C4</color>
+</resources>

@@ -1,5 +1,8 @@
 package com.tfc.anvilhelper
 
+import android.content.Intent
+import android.app.Activity
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -18,16 +21,16 @@ class MainActivity : AppCompatActivity() {
 
     private data class Action(val name: String, val value: Int, val color: Int)
 
-    private val allActions = arrayOf(
-        Action("Light Hit", -3, Color.parseColor("#EF5350")),
-        Action("Medium Hit", -6, Color.parseColor("#EF5350")),
-        Action("Heavy Hit", -9, Color.parseColor("#EF5350")),
-        Action("Draw", -15, Color.parseColor("#EF5350")),
-        Action("Punch", 2, Color.parseColor("#66BB6A")),
-        Action("Bend", 7, Color.parseColor("#66BB6A")),
-        Action("Upset", 13, Color.parseColor("#66BB6A")),
-        Action("Shrink", 16, Color.parseColor("#66BB6A"))
-    )
+    private val allActions by lazy { arrayOf(
+        Action("Light Hit", -3, getColor(R.color.action_negative)),
+        Action("Medium Hit", -6, getColor(R.color.action_negative)),
+        Action("Heavy Hit", -9, getColor(R.color.action_negative)),
+        Action("Draw", -15, getColor(R.color.action_negative)),
+        Action("Punch", 2, getColor(R.color.action_positive)),
+        Action("Bend", 7, getColor(R.color.action_positive)),
+        Action("Upset", 13, getColor(R.color.action_positive)),
+        Action("Shrink", 16, getColor(R.color.action_positive))
+    ) }
 
     private lateinit var etTarget: EditText
     private lateinit var etCurrent: EditText
@@ -39,9 +42,32 @@ class MainActivity : AppCompatActivity() {
 
     private val lastActions = mutableListOf<Action>()
 
+    private val recipePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data ?: return@registerForActivityResult
+            if (data.hasExtra("targetValue")) {
+                etTarget.setText(data.getIntExtra("targetValue", 0).toString())
+            }
+            val actions = data.getStringArrayListExtra("lastActionNames").orEmpty()
+            lastActions.clear()
+            actions.forEach { name -> allActions.firstOrNull { it.name == name }?.let(lastActions::add) }
+            updateLastActionsText()
+            clearResult()
+        }
+    }
+
+
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        ThemePreferences.apply(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        ThemePreferences.bindToggle(this, findViewById(R.id.btnToggleTheme))
+
+
+        findViewById<Button>(R.id.btnRecipes).setOnClickListener {
+            recipePicker.launch(Intent(this, RecipesActivity::class.java))
+        }
 
         etTarget = findViewById(R.id.etTarget)
         etCurrent = findViewById(R.id.etCurrent)
@@ -50,6 +76,10 @@ class MainActivity : AppCompatActivity() {
         tvPlaceholder = findViewById(R.id.tvPlaceholder)
         llResult = findViewById(R.id.llResult)
         gridActions = findViewById(R.id.gridActions)
+        savedInstanceState?.getStringArrayList("chosenLastActions")?.forEach { name ->
+            allActions.firstOrNull { it.name == name }?.let(lastActions::add)
+        }
+        updateLastActionsText()
 
         for (action in allActions) {
             val btn = Button(this)
@@ -64,7 +94,7 @@ class MainActivity : AppCompatActivity() {
             btn.textSize = 13f
             btn.isAllCaps = false
             btn.setTextColor(action.color)
-            btn.setBackgroundColor(Color.parseColor("#1E1E1E"))
+            btn.setBackgroundColor(getColor(R.color.action_bg))
 
             btn.setOnClickListener {
                 lastActions.add(action)
@@ -89,6 +119,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.btnCalculate).setOnClickListener { calculate() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putStringArrayList("chosenLastActions", ArrayList(lastActions.map { it.name }))
+        super.onSaveInstanceState(outState)
     }
 
     private fun updateLastActionsText() {
@@ -177,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(12, 14, 12, 14)
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor(if (isLast) "#332E1A00" else "#1E1E1E"))
+                setBackgroundColor(if (isLast) getColor(R.color.selected_row_bg) else getColor(R.color.action_bg))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -195,7 +230,7 @@ class MainActivity : AppCompatActivity() {
 
             val tvName = TextView(this).apply {
                 text = action.name
-                setTextColor(Color.WHITE)
+                setTextColor(getColor(R.color.text_primary))
                 textSize = 16f
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f

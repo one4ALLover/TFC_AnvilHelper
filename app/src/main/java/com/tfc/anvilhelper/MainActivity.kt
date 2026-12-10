@@ -1,5 +1,6 @@
 package com.tfc.anvilhelper
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -89,6 +90,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.btnCalculate).setOnClickListener { calculate() }
+
+        findViewById<View>(R.id.btnExtraActivity).setOnClickListener {
+            startActivity(Intent(this, ExtraButton::class.java))
+        }
     }
 
     private fun updateLastActionsText() {

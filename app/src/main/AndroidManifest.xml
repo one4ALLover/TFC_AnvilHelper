@@ -12,6 +12,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TFCAnvilHelper">
         <activity
+            android:name=".ExtraButton"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
 
             android:exported="true"

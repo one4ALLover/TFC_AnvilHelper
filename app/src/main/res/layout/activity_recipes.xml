@@ -16,6 +16,28 @@
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="Материал и тип изделия определяют рецепт. Последние действия сохраняются для типа изделия."
             android:textColor="@color/text_secondary" android:layout_marginBottom="12dp"/>
+        <!-- ЛР №6: имитация долгого запроса, задержка применяется в ThreadTask. -->
+        <TextView android:id="@+id/dbDelayLabel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Искусственная задержка запроса к БД: 0 с"
+            android:textColor="@color/text_primary" android:layout_marginTop="4dp" />
+        <SeekBar android:id="@+id/dbDelaySeekBar"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="5" android:progress="0"
+            android:contentDescription="Задержка запроса к базе данных от 0 до 5 секунд" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+            <ProgressBar android:id="@+id/dbProgress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="32dp" android:layout_height="32dp"
+                android:visibility="gone" />
+            <TextView android:id="@+id/dbStatus"
+                android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:text="Готово. UI-поток свободен."
+                android:textColor="@color/text_secondary" android:paddingStart="8dp" />
+        </LinearLayout>
         <EditText android:id="@+id/recipeMaterial" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:hint="Материал (например, Steel)"
             android:textColor="@color/text_primary" android:textColorHint="@color/text_hint" android:inputType="textCapWords"/>

@@ -2,23 +2,26 @@ package com.tfc.anvilhelper
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.ListView
+import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import java.util.concurrent.Executors
 
-/** XML screen demonstrating SQLite CRUD and application of a stored recipe. */
+/** ЛР №6: SQL вызывается только из ThreadTask, результаты приходят через Handler. */
 class RecipesActivity : AppCompatActivity() {
-    private val worker = Executors.newSingleThreadExecutor()
-    private lateinit var db: AnvilDatabaseHelper
+    private lateinit var task: ThreadTask
     private lateinit var material: EditText
     private lateinit var instrument: EditText
     private lateinit var target: EditText
@@ -27,9 +30,36 @@ class RecipesActivity : AppCompatActivity() {
     private lateinit var selectionLabel: TextView
     private lateinit var actionGrid: GridLayout
     private lateinit var lastActionsLabel: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var status: TextView
+    private lateinit var delayLabel: TextView
+    private lateinit var delaySeekBar: SeekBar
+
     private val lastActions = mutableListOf<String>()
     private var recipes: List<StoredRecipe> = emptyList()
     private var selected: StoredRecipe? = null
+    private var activeRequests = 0
+    private var delaySeconds = 0
+
+    private val settings by lazy { getSharedPreferences("lr6_settings", MODE_PRIVATE) }
+
+    private val dbButtons by lazy { listOf(
+        findViewById<Button>(R.id.btnSaveRecipe),
+        findViewById<Button>(R.id.btnApplyRecipe),
+        findViewById<Button>(R.id.btnFavoriteRecipe),
+        findViewById<Button>(R.id.btnDeleteRecipe)
+    ) }
+
+    // Создаётся в Activity и привязан к Looper главного UI-потока.
+    private val uiHandler = object : Handler(Looper.getMainLooper()) {
+        override fun handleMessage(msg: Message) {
+            if (msg.what != ThreadTask.MSG_DB_RESULT) return
+            activeRequests = (activeRequests - 1).coerceAtLeast(0)
+            if (isFinishing || isDestroyed) return
+            handleDbResult(msg.obj as ThreadTask.Result)
+            setLoading(activeRequests > 0)
+        }
+    }
 
     private data class RecipeAction(val name: String, val value: Int, val color: Int)
 
@@ -49,7 +79,7 @@ class RecipesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_recipes)
         ThemePreferences.bindToggle(this, findViewById(R.id.btnToggleTheme))
-        db = AnvilDatabaseHelper(this)
+
         material = findViewById(R.id.recipeMaterial)
         instrument = findViewById(R.id.recipeInstrument)
         target = findViewById(R.id.recipeTarget)
@@ -58,6 +88,26 @@ class RecipesActivity : AppCompatActivity() {
         favoritesOnly = findViewById(R.id.recipesFavoritesOnly)
         actionGrid = findViewById(R.id.recipeActionGrid)
         lastActionsLabel = findViewById(R.id.recipeLastActions)
+        progress = findViewById(R.id.dbProgress)
+        status = findViewById(R.id.dbStatus)
+        delayLabel = findViewById(R.id.dbDelayLabel)
+        delaySeekBar = findViewById(R.id.dbDelaySeekBar)
+
+        task = ThreadTask(applicationContext, uiHandler)
+        delaySeconds = settings.getInt("delay_seconds", 0).coerceIn(0, 5)
+        delaySeekBar.max = 5
+        delaySeekBar.progress = delaySeconds
+        updateDelayText()
+        delaySeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                delaySeconds = value
+                updateDelayText()
+                if (fromUser) settings.edit().putInt("delay_seconds", value).apply()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
         savedInstanceState?.getStringArrayList("chosenLastActions")?.let { lastActions.addAll(it) }
         setupActionButtons()
         findViewById<Button>(R.id.btnRecipeRemoveLast).setOnClickListener {
@@ -84,7 +134,69 @@ class RecipesActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    /** Same action button grid and ordering as MainActivity, limited to 3 final actions. */
+    private fun updateDelayText() {
+        delayLabel.text = "Искусственная задержка запроса к БД: ${delaySeconds} с"
+    }
+
+    /** Обработчики кнопок выполняются в UI-потоке, SQL — в ThreadTask. */
+    private fun submit(op: ThreadTask.Operation) {
+        activeRequests++
+        setLoading(true)
+        task.execute(op, delaySeconds)
+    }
+
+    private fun setLoading(loading: Boolean) {
+        progress.visibility = if (loading) View.VISIBLE else View.GONE
+        status.text = if (loading) "Запрос выполняется в фоновом потоке. Экран не заблокирован." else "Готово. UI-поток свободен."
+        dbButtons.forEach { it.isEnabled = !loading }
+        favoritesOnly.isEnabled = !loading
+        list.isEnabled = !loading
+    }
+
+    /** Handler вызывается ОС в основном потоке. Здесь МОЖНО обновлять View. */
+    private fun handleDbResult(result: ThreadTask.Result) {
+        when (result) {
+            is ThreadTask.Result.Loaded -> {
+                recipes = result.recipes
+                list.adapter = ArrayAdapter(this, R.layout.item_dark_recipe,
+                    recipes.map { "${if (it.isFavorite) "★ " else ""}${it.material} — ${it.instrument} | цель: ${it.targetValue?.toString() ?: "не задана"}" })
+                val item = recipes.firstOrNull { it.id == result.selectId }
+                if (item != null) selectRecipe(item) else {
+                    selected = null
+                    selectionLabel.text = "Выберите рецепт из списка"
+                }
+            }
+            is ThreadTask.Result.Saved -> {
+                toast("Рецепт сохранён")
+                refresh(result.recipeId)
+            }
+            is ThreadTask.Result.RulesLoaded -> {
+                if (selected?.id == result.recipeId) {
+                    lastActions.clear()
+                    lastActions.addAll(result.actions)
+                    updateLastActionsText()
+                }
+            }
+            is ThreadTask.Result.FavoriteChanged -> refresh(result.recipeId)
+            is ThreadTask.Result.Deleted -> {
+                selected = null
+                toast("Рецепт удалён")
+                refresh(null)
+            }
+            is ThreadTask.Result.Applied -> {
+                val item = selected ?: return
+                if (item.id != result.recipeId) return
+                val data = Intent().apply {
+                    item.targetValue?.let { putExtra("targetValue", it) }
+                    putStringArrayListExtra("lastActionNames", ArrayList(result.actions))
+                }
+                setResult(Activity.RESULT_OK, data)
+                finish()
+            }
+            is ThreadTask.Result.Failed -> toast(result.message)
+        }
+    }
+
     private fun setupActionButtons() {
         actions.forEach { action ->
             val btn = Button(this)
@@ -101,9 +213,8 @@ class RecipesActivity : AppCompatActivity() {
             btn.setTextColor(action.color)
             btn.setBackgroundColor(getColor(R.color.action_bg))
             btn.setOnClickListener {
-                if (lastActions.size >= 3) {
-                    toast("Можно выбрать не более трёх завершающих действий")
-                } else {
+                if (lastActions.size >= 3) toast("Можно выбрать не более трёх завершающих действий")
+                else {
                     lastActions.add(action.name)
                     updateLastActionsText()
                 }
@@ -114,21 +225,11 @@ class RecipesActivity : AppCompatActivity() {
     }
 
     private fun updateLastActionsText() {
-        lastActionsLabel.text = if (lastActions.isEmpty()) {
-            "Последние нажатия: не выбраны"
-        } else {
-            "Последние: " + lastActions.joinToString(" → ") { name ->
-                actions.firstOrNull { it.name == name }?.let { action ->
-                    "${if (action.value > 0) "+" else ""}${action.value}"
-                } ?: name
-            }
-        }
-    }
-
-    private fun io(action: () -> Unit) {
-        worker.execute {
-            try { action() }
-            catch (e: Exception) { runOnUiThread { toast(e.message ?: "Ошибка БД") } }
+        lastActionsLabel.text = if (lastActions.isEmpty()) "Последние нажатия: не выбраны"
+        else "Последние: " + lastActions.joinToString(" → ") { name ->
+            actions.firstOrNull { it.name == name }?.let { action ->
+                "${if (action.value > 0) "+" else ""}${action.value}"
+            } ?: name
         }
     }
 
@@ -139,28 +240,11 @@ class RecipesActivity : AppCompatActivity() {
         if (name.isBlank() || type.isBlank()) { toast("Введите материал и тип инструмента"); return }
         val numericTarget = if (input.isBlank()) null else input.toIntOrNull()
         if (input.isNotBlank() && numericTarget == null) { toast("Некорректное целевое значение"); return }
-        val chosenActions = lastActions.toList()
-        io {
-            val id = db.saveRecipe(name, type, numericTarget, chosenActions)
-            runOnUiThread { toast("Рецепт сохранён"); refresh(id) }
-        }
+        submit(ThreadTask.Operation.Save(name, type, numericTarget, lastActions.toList()))
     }
 
     private fun refresh(selectId: Long? = selected?.id) {
-        val onlyFavorites = favoritesOnly.isChecked
-        io {
-            val data = db.listRecipes(onlyFavorites)
-            runOnUiThread {
-                recipes = data
-                list.adapter = ArrayAdapter(this, R.layout.item_dark_recipe,
-                    data.map { "${if (it.isFavorite) "★ " else ""}${it.material} — ${it.instrument} | цель: ${it.targetValue?.toString() ?: "не задана"}" })
-                val item = data.firstOrNull { it.id == selectId }
-                if (item != null) selectRecipe(item) else {
-                    selected = null
-                    selectionLabel.text = "Выберите рецепт из списка"
-                }
-            }
-        }
+        submit(ThreadTask.Operation.Load(favoritesOnly.isChecked, selectId))
     }
 
     private fun selectRecipe(recipe: StoredRecipe) {
@@ -169,49 +253,29 @@ class RecipesActivity : AppCompatActivity() {
         instrument.setText(recipe.instrument)
         target.setText(recipe.targetValue?.toString() ?: "")
         selectionLabel.text = "Выбран: ${recipe.material} — ${recipe.instrument}${if (recipe.isFavorite) " ★" else ""}"
-        io {
-            val actions = db.getRules(recipe.id)
-            runOnUiThread {
-                lastActions.clear()
-                lastActions.addAll(actions)
-                updateLastActionsText()
-            }
-        }
+        submit(ThreadTask.Operation.LoadRules(recipe.id))
     }
 
     private fun toggleFavorite() {
         val item = selected ?: run { toast("Выберите рецепт"); return }
-        io {
-            db.setFavorite(item.id, !item.isFavorite)
-            runOnUiThread { refresh(item.id) }
-        }
+        submit(ThreadTask.Operation.SetFavorite(item.id, !item.isFavorite))
     }
 
     private fun deleteRecipe() {
         val item = selected ?: run { toast("Выберите рецепт"); return }
-        io {
-            db.deleteRecipe(item.id)
-            runOnUiThread { selected = null; refresh(null); toast("Рецепт удалён") }
-        }
+        submit(ThreadTask.Operation.Delete(item.id))
     }
 
     private fun applyRecipe() {
         val item = selected ?: run { toast("Выберите рецепт"); return }
-        io {
-            val actions = db.getRules(item.id)
-            val data = Intent().apply {
-                item.targetValue?.let { putExtra("targetValue", it) }
-                putStringArrayListExtra("lastActionNames", ArrayList(actions))
-            }
-            runOnUiThread { setResult(Activity.RESULT_OK, data); finish() }
-        }
+        submit(ThreadTask.Operation.Apply(item.id))
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     override fun onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null)
+        task.shutdown()
         super.onDestroy()
-        worker.shutdown()
-        db.close()
     }
 }
